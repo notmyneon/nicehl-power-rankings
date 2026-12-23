@@ -1289,6 +1289,45 @@
       .analysis-card { padding: 10px; border-radius: 16px; }
       .analysis-row { min-height: 43px; }
     }
+
+    /* Additional season analysis cards */
+    .pr-extra-card .analysis-card-header{gap:8px}
+    .pr-extra-note{margin:0 0 12px;color:var(--silver-light);font-size:11px;line-height:1.45}
+    .pr-extra-note strong{color:#fff}
+    .pr-last-five .analysis-row{min-height:48px}
+    .pr-last-five .analysis-team small{display:block;font-size:10px;color:#474147;margin-top:3px}
+    .pr-game-feature{display:grid;grid-template-columns:minmax(0,1fr) 38px minmax(0,1fr);gap:8px;align-items:stretch;margin-bottom:14px}
+    .pr-feature-team{display:flex;flex-direction:column;align-items:center;text-align:center;padding:15px 8px;border:1px solid rgba(255,255,255,.23);border-radius:12px;background:rgba(255,255,255,.055);gap:6px}
+    .pr-feature-team>strong{font-size:16px;line-height:1.15;overflow-wrap:anywhere}
+    .pr-feature-team>span,.pr-feature-team>small{font-size:10px;color:var(--silver-light)}
+    .pr-feature-team>b{font-size:32px;letter-spacing:-.04em;color:#ffd166;margin-top:8px}
+    .pr-game-vs{display:grid;place-items:center;font-size:12px;font-weight:900}
+    .pr-leverage{margin-top:8px;display:grid;gap:8px;width:100%;padding-top:10px;border-top:1px solid rgba(255,255,255,.18)}
+    .pr-leverage>span{display:flex;flex-direction:column;gap:3px;font-size:10px;color:#d7d6db}
+    .pr-leverage strong{font-size:19px;color:#fff}
+    .pr-chart-controls,.pr-scenario-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+    .pr-chart-controls label,.pr-scenario-controls label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+    .pr-chart-controls select,.pr-scenario-controls select{max-width:100%;min-width:0}
+    .pr-team-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:5px 10px;margin:0 0 12px}
+    .pr-team-choice{display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;min-width:0}
+    .pr-team-choice input{width:auto;margin:0;accent-color:#c03d67;flex:0 0 auto}
+    .pr-team-choice i,.pr-legend-item i{display:inline-block;width:10px;height:10px;flex:0 0 10px;border-radius:50%}
+    .pr-history-svg{display:block;width:100%;height:auto;overflow:visible}
+    .pr-chart{background:rgba(0,0,0,.20);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:4px}
+    .pr-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
+    .pr-legend-item{display:inline-flex;align-items:center;gap:6px;font-size:11px}
+    .pr-legend-item b{color:#fff;font-variant-numeric:tabular-nums}
+    .pr-scenario-controls>p{flex-basis:100%;margin:0}
+    .pr-scenario-games{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+    .pr-scenario-games .pr-scenario-game{display:flex;flex-direction:column;align-items:stretch;padding:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);border-radius:7px;gap:5px}
+    .pr-scenario-table-wrap{overflow-x:auto}
+    .pr-scenario-table{width:100%;border-collapse:collapse;font-size:13px;text-align:right}
+    .pr-scenario-table th,.pr-scenario-table td{padding:8px;border-bottom:1px solid rgba(255,255,255,.13)}
+    .pr-scenario-table th:first-child,.pr-scenario-table td:first-child{text-align:left}
+    .pr-scenario-table th{font-size:11px;color:#d2d2da}
+    .pr-scenario-table td.positive{color:#b8f5d0}.pr-scenario-table td.negative{color:#ffb8bd}
+    .pr-scenario-table-wrap+p{margin-top:10px}
+    @media(max-width:860px){.pr-scenario-games{grid-template-columns:1fr}.pr-team-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.pr-game-feature{grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr)}.pr-feature-team>strong{font-size:13px}.pr-scenario-table{min-width:420px}.pr-extra-card .analysis-card-header h2{font-size:19px}}
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
@@ -1425,6 +1464,35 @@
             </div>
             <div class="analysis-list" id="remainingSchedule"></div>
           </section>
+
+          <section class="analysis-card  pr-extra-card" id="lastFiveCard">
+            <div class="analysis-card-header"><h2>Last 5 Games ELO</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('lastFiveCard', this)">Copy</button></div>
+            <p id="lastFiveCaption" class="pr-extra-note"></p><div id="lastFiveRows" class="analysis-list pr-last-five"></div>
+          </section>
+          <section class="analysis-card  pr-extra-card" id="gameWeekCard">
+            <div class="analysis-card-header"><h2>Game of the Week</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('gameWeekCard', this)">Copy</button></div>
+            <p id="gameWeekCaption" class="pr-extra-note"></p><div id="gameWeekBody"></div>
+          </section>
+          <section class="analysis-card analysis-card-wide pr-extra-card" id="prEloCard">
+            <div class="analysis-card-header"><h2>Power Rankings History</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('prEloCard', this)">Copy</button></div>
+            <p class="pr-extra-note" id="prEloStatus"></p>
+            <div class="pr-chart-controls no-print"><label>Display <select id="prEloMode"><option value="elo">ELO</option><option value="rank">League rank</option></select></label>
+              <button class="secondary" type="button" id="prAll-elo">All teams</button><button class="secondary" type="button" id="prNone-elo">Clear</button>
+            </div><div id="prTeams-elo" class="pr-team-choices no-print"></div>
+            <div id="prChart-elo" class="pr-chart"></div><div id="prLegend-elo" class="pr-legend"></div>
+          </section>
+          <section class="analysis-card analysis-card-wide pr-extra-card" id="prProbabilityCard">
+            <div class="analysis-card-header"><h2>Playoff Probability History</h2><button type="button" id="prProbCopy" class="card-copy-button no-print" onclick="copyDashboardCard('prProbabilityCard', this)">Copy</button></div>
+            <p class="pr-extra-note" id="prProbStatus"></p>
+            <div class="pr-chart-controls no-print">
+              <button class="secondary" type="button" id="prAll-prob">All teams</button><button class="secondary" type="button" id="prNone-prob">Clear</button>
+            </div><div id="prTeams-prob" class="pr-team-choices no-print"></div>
+            <div id="prChart-prob" class="pr-chart"></div><div id="prLegend-prob" class="pr-legend"></div>
+          </section>
+          <section class="analysis-card analysis-card-wide pr-extra-card" id="prScenarioCard">
+            <div class="analysis-card-header"><h2>What-If Simulator</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('prScenarioCard', this)">Copy</button></div>
+            <div class="pr-scenario-controls no-print"><label>Choose a week <select id="prScenarioWeek"></select></label><button type="button" id="prScenarioRun">Run scenario</button><button type="button" id="prScenarioReset" class="secondary">Reset outcomes</button><p id="prScenarioStatus" role="status" class="pr-extra-note"></p><div id="prScenarioGames" class="pr-scenario-games"></div></div><p id="prScenarioCaption" class="pr-extra-note"></p><div id="prScenarioResults"></div>
+          </section>
         </div>
 
         <div class="footer-line">
@@ -1434,6 +1502,7 @@
     </section>
   </main>
 
+  <script src="assets/rankings-extras.js?v=1"></script>
   <script>
     const LEGACY_STORAGE_KEY = "niceHLEloPowerRankings_v7_fantrax_import";
     const SEASON_STORAGE_PREFIX = "niceHLEloPowerRankings_v9_season_";
@@ -2357,7 +2426,8 @@
       stats,
       remainingWeeks,
       ratings,
-      currentPeriod
+      currentPeriod,
+      gameLeverage = null
     ) {
       const teams = Array.from(stats.values())
         .map(team => ({
@@ -2387,6 +2457,7 @@
           futureGames.push({
             awayIndex,
             homeIndex,
+            period: Number(week.scoringPeriod),
             awayProbability: eloWinProbability(
               teams[awayIndex].elo,
               teams[homeIndex].elo
@@ -2394,6 +2465,13 @@
           });
         });
       });
+
+      // Track the next scoring period only, with the same simulation draws.
+      const trackedGames = gameLeverage ? futureGames.filter(g=>g.period===Number(remainingWeeks[0]?.scoringPeriod)).map(game=>({
+        game, awayWins:0, homeWins:0, awayPlayoffsWhenAwayWins:0, awayPlayoffsWhenHomeWins:0,
+        homePlayoffsWhenAwayWins:0, homePlayoffsWhenHomeWins:0, awayWon:false
+      })) : [];
+      const trackedMap = new Map(trackedGames.map(t=>[t.game,t]));
 
       const seedText = [
         currentPeriod,
@@ -2414,7 +2492,10 @@
         const winValues = teams.map(team => team.wins + 0.5 * team.ties);
 
         futureGames.forEach(game => {
-          if (random() < game.awayProbability) {
+          const awayWon = random() < game.awayProbability;
+          const tracked = trackedMap.get(game);
+          if(tracked) tracked.awayWon = awayWon;
+          if (awayWon) {
             winValues[game.awayIndex] += 1;
           } else {
             winValues[game.homeIndex] += 1;
@@ -2430,6 +2511,14 @@
               teams[first].name.localeCompare(teams[second].name)
           );
 
+        if(trackedGames.length){
+          const playoffTeams = new Set(order.slice(0,PLAYOFF_SPOTS));
+          trackedGames.forEach(t=>{
+            const a=playoffTeams.has(t.game.awayIndex)?1:0,h=playoffTeams.has(t.game.homeIndex)?1:0;
+            if(t.awayWon){t.awayWins++;t.awayPlayoffsWhenAwayWins+=a;t.homePlayoffsWhenAwayWins+=h}
+            else{t.homeWins++;t.awayPlayoffsWhenHomeWins+=a;t.homePlayoffsWhenHomeWins+=h}
+          });
+        }
         order.forEach((teamIndex, finishIndex) => {
           finishTotals[teamIndex] += finishIndex + 1;
           simulatedWinTotals[teamIndex] += winValues[teamIndex];
@@ -2439,6 +2528,15 @@
           }
         });
       }
+
+      if(gameLeverage) trackedGames.forEach(t=>{
+        if(!t.awayWins||!t.homeWins)return;
+        const awayIfWin=t.awayPlayoffsWhenAwayWins/t.awayWins,awayIfLoss=t.awayPlayoffsWhenHomeWins/t.homeWins;
+        const homeIfWin=t.homePlayoffsWhenHomeWins/t.homeWins,homeIfLoss=t.homePlayoffsWhenAwayWins/t.awayWins;
+        gameLeverage.push({awayName:teams[t.game.awayIndex].name,homeName:teams[t.game.homeIndex].name,
+          awayProbability:t.game.awayProbability,awayIfWin,awayIfLoss,homeIfWin,homeIfLoss,
+          impact:Math.abs(awayIfWin-awayIfLoss)+Math.abs(homeIfWin-homeIfLoss)});
+      });
 
       return teams
         .map((team, index) => ({
@@ -3212,11 +3310,13 @@
             a.name.localeCompare(b.name)
         );
 
+      const gameLeverage = [];
       const playoffProbabilities = calculatePlayoffProbabilities(
         stats,
         remainingWeeks,
         ratings,
-        currentPeriod
+        currentPeriod,
+        gameLeverage
       );
 
       const remainingSos = Array.from(stats.values())
@@ -3249,6 +3349,7 @@
         nextWeekMatchups,
         projections,
         playoffProbabilities,
+        gameLeverage,
         tankathonRankings,
         expectedRecords,
         scheduleStrength,
@@ -5038,6 +5139,10 @@
       ) return;
 
       const analysis = buildSeasonAnalysis();
+      if (typeof NiceHLExtras !== "undefined") {
+        try { NiceHLExtras.render(analysis); }
+        catch (error) { console.error("Additional analysis could not be rendered.",error); }
+      }
       if (!analysis) {
         const loading = '<div class="analysis-empty">Loading Fantrax season data…</div>';
         nextWeekMatchups.innerHTML = loading;
