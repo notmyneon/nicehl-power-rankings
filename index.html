@@ -1335,6 +1335,7 @@
 
     <section class="board-shell" id="captureArea">
       <div class="board">
+        <section id="mainRankingsGraphic" aria-label="Power rankings graphic">
         <div class="board-top">
           <div class="title-lockup">
             <img id="leagueLogo" class="league-logo" alt="NiceHL logo" />
@@ -1347,11 +1348,13 @@
               <span>Selected Week</span>
               <strong id="heroWeek">Week 0</strong>
             </div>
+            <button type="button" class="card-copy-button no-print" onclick="copyMainRankingsGraphic(this)" aria-label="Copy power rankings graphic">Copy</button>
           </div>
         </div>
 
         <div class="summary-strip" id="summaryStrip"></div>
         <div class="rankings-grid" id="rankings"></div>
+        </section>
 
         <div class="analysis-stack" id="analysisStack">
           <section class="analysis-card analysis-card-wide weekly-review-card" id="weeklyReviewCard">
@@ -4927,6 +4930,38 @@
     async function copyDashboardCard(cardId, button) {
       const card = document.getElementById(cardId);
       return copyDashboardElement(card, button);
+    }
+
+    async function copyMainRankingsGraphic(button) {
+      const source = document.getElementById("mainRankingsGraphic");
+      if (!source) return;
+
+      // Export only the title, week, awards and the full rankings, not the
+      // weekly review or other dashboard cards. Reuse the board's background.
+      const board = source.closest(".board");
+      const width = Math.ceil(board.getBoundingClientRect().width);
+      const clone = source.cloneNode(true);
+      clone.classList.add("board");
+      clone.querySelectorAll(".card-copy-button, .no-print").forEach(node => node.remove());
+      clone.removeAttribute("id");
+      clone.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+      Object.assign(clone.style, {
+        position: "fixed",
+        left: "-100000px",
+        top: "0",
+        width: `${width}px`,
+        maxWidth: `${width}px`,
+        minHeight: "0",
+        margin: "0",
+        pointerEvents: "none",
+        zIndex: "-2147483647"
+      });
+      document.body.appendChild(clone);
+      try {
+        await copyDashboardElement(clone, button);
+      } finally {
+        clone.remove();
+      }
     }
 
     async function copyWeekPreviewSlice(startIndex, endIndex, button) {
