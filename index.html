@@ -1438,6 +1438,7 @@
     const LEAGUE_LOGO_STORAGE_KEY = "niceHLEloPowerRankings_v8_league_logo";
     const LEGACY_STATE_SEASON_ID = "2025-26";
     const SEASON_MANIFEST_URL = "./data/seasons.json";
+    const LIVE_RESULTS_ROOT = "https://notmyneon.github.io/nicehl-records/data/";
 
     const FALLBACK_SEASON_MANIFEST = {
       defaultSeason: "2026-27",
@@ -4488,7 +4489,7 @@
             <div class="weekly-player-panel" style="grid-column:1 / -1;">
               <h3>Player Performances</h3>
               <div class="weekly-player-empty">
-                This season file does not contain player-week data yet. Run the rich Fantrax exporter after a completed week, then replace the season JSON in the data folder.
+                Player-level scoring is not available for this week in the rich export. Automatic matchup rankings are updated independently; a new rich Fantrax export is needed for player awards.
               </div>
             </div>
           </div>
@@ -5556,6 +5557,78 @@
       renderAll();
     }
 
+    // The records site already publishes API-verified completed matchups.
+    // Keep the rich export's full schedule, team logos and player-week stats.
+    function mergeLiveMatchups(base, live, seasonId) {
+      if (base.league?.season !== seasonId || live.league?.season !== seasonId ||
+          !base.league?.leagueId || base.league.leagueId !== live.league?.leagueId) {
+        throw new Error("Live results belong to a different league or season.");
+      }
+      const idOf = team => String(team?.fantraxTeamId || "");
+      const liveTeams = new Map((live.teams || []).map(team => [idOf(team), team]));
+      const baseIds = new Set(base.teams.map(idOf));
+      if (baseIds.has("") || baseIds.size !== base.teams.length ||
+          liveTeams.size !== baseIds.size || [...baseIds].some(id => !liveTeams.has(id)) ||
+          [...liveTeams.values()].some(team => !String(team.name || "").trim())) {
+        throw new Error("Live team identities do not match the season export.");
+      }
+      const nameById = new Map([...liveTeams].map(([id,team]) => [id, String(team.name)]));
+      const previousNameToId = new Map(base.teams.map(team => [String(team.name), idOf(team)]));
+      if (new Set(nameById.values()).size !== baseIds.size) throw new Error("Duplicate live team names.");
+      const renameSide = side => ({ ...side, name: nameById.get(idOf(side)) || side.name });
+      const renameWeek = week => ({
+        ...week,
+        matchups: (week.matchups || []).map(matchup => ({
+          ...matchup, away: renameSide(matchup.away), home: renameSide(matchup.home)
+        })),
+        ...(Array.isArray(week.players) ? {players: week.players.map(player => ({
+          ...player,
+          fantasyTeamName: nameById.get(previousNameToId.get(String(player.fantasyTeamName))) || player.fantasyTeamName
+        }))} : {})
+      });
+      const weeks = new Map(base.weeks.map(week => [Number(week.scoringPeriod), renameWeek(week)]));
+      const official = (live.weeks || []).slice().sort((a,b) => Number(a.scoringPeriod)-Number(b.scoringPeriod));
+      if (!official.length) throw new Error("No completed live matchups yet.");
+      official.forEach((week,index) => {
+        const period = Number(week.scoringPeriod);
+        if (period !== index + 1 || week.complete === false || !Array.isArray(week.matchups) ||
+            week.matchups.length * 2 !== baseIds.size) throw new Error("Incomplete live scoring period.");
+        const seen = new Set();
+        week.matchups.forEach(matchup => {
+          [matchup.away,matchup.home].forEach(side => {
+            const id = idOf(side);
+            if (!baseIds.has(id) || seen.has(id) || side.score == null ||
+                side.score === "" || !Number.isFinite(Number(side.score))) {
+              throw new Error("Invalid live matchup scores.");
+            }
+            seen.add(id);
+          });
+        });
+        if (!fantraxWeekHasCompleteScores(week)) throw new Error("Unfinished live matchup.");
+        const old = weeks.get(period) || {};
+        weeks.set(period, {
+          ...old, ...week, complete:true, manuallyIncludedBeforeMidnight:false,
+          matchups:week.matchups.map(matchup => ({...matchup,away:renameSide(matchup.away),home:renameSide(matchup.home)}))
+        });
+      });
+      const merged = {
+        ...base,
+        teams: base.teams.map(team => ({...team, name:nameById.get(idOf(team))})),
+        weeks: [...weeks.values()].sort((a,b) => Number(a.scoringPeriod)-Number(b.scoringPeriod))
+      };
+      return {data:merged, officialThrough: Number(official[official.length-1].scoringPeriod)};
+    }
+
+    function liveScoreSignature(data) {
+      return JSON.stringify(data.weeks.filter(fantraxWeekHasCompleteScores).map(week => [
+        Number(week.scoringPeriod),
+        week.matchups.map(m => [
+          m.away.fantraxTeamId, m.away.name, Number(m.away.score),
+          m.home.fantraxTeamId, m.home.name, Number(m.home.score)
+        ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))
+      ]));
+    }
+
     async function loadFantraxSeason(showSuccess = true, options = {}) {
       const select = document.getElementById("fantraxPeriodSelect");
       const importButton = document.getElementById("fantraxImportButton");
@@ -5574,13 +5647,46 @@
           throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = await response.json();
+        let data = await response.json();
         validateFantraxData(data);
+        let officialThrough = null;
+        let liveSignature = null;
+        let liveUnavailable = false;
+        if (seasonConfig?.complete === false) {
+          try {
+            const liveUrl = LIVE_RESULTS_ROOT + encodeURIComponent(`nicehl-${seasonConfig.id}-regular-season.json`);
+            const liveResponse = await fetch(liveUrl, { cache: "no-store" });
+            if (!liveResponse.ok) throw new Error(`HTTP ${liveResponse.status}`);
+            const merged = mergeLiveMatchups(data, await liveResponse.json(), seasonConfig.id);
+            data = merged.data;
+            officialThrough = merged.officialThrough;
+            liveSignature = liveScoreSignature(data);
+          } catch (error) {
+            liveUnavailable = true;
+            console.warn("Automatic matchup feed unavailable; keeping the published export.", error);
+          }
+        }
+        if (selectedSeasonId !== seasonConfig?.id) return;
+        // Keep a previously loaded, newer snapshot if a refresh cannot reach the feed.
+        const cachedLatest = fantraxSeasonData?.league?.season === seasonConfig?.id
+          ? getLatestImportableFantraxPeriod() : null;
+        const embeddedLatest = Math.max(0,...data.weeks.filter(fantraxWeekHasCompleteScores).map(w=>Number(w.scoringPeriod)));
+        if (liveUnavailable && cachedLatest > embeddedLatest) {
+          populateFantraxPeriodSelect();
+          setFantraxStatus("Automatic results unavailable; retaining the last loaded results. Reload Season to retry.", "error");
+          return;
+        }
+        // On a fresh offline load, avoid presenting old schedule placeholders as
+        // data supporting cached ratings from a newer period.
+        const savedThrough = Number(state.fantraxMeta?.importedThrough || 0);
+        if (liveUnavailable && savedThrough > embeddedLatest) {
+          throw new Error("Automatic results unavailable and the published export is older than your saved rankings. Reload Season to retry.");
+        }
         fantraxSeasonData = data;
         syncPreseasonTeamsFromFantrax();
         populateFantraxPeriodSelect();
 
-        if (options.autoImportIfMissing) {
+        if (options.autoImportIfMissing || liveSignature !== null) {
           const latestPeriod = getLatestImportableFantraxPeriod();
           const importedThrough = Number(state.fantraxMeta?.importedThrough);
           const needsInitialImport = !stateLoadedFromStorage;
@@ -5588,21 +5694,35 @@
             Number.isFinite(latestPeriod) &&
             (!Number.isFinite(importedThrough) || latestPeriod > importedThrough);
 
+          const scoresChanged = liveSignature !== null &&
+            state.fantraxMeta?.liveScoreSignature !== liveSignature &&
+            (!Number.isFinite(importedThrough) || latestPeriod >= importedThrough);
           if (
             Number.isFinite(latestPeriod) &&
-            (needsInitialImport || hasNewCompletedWeek)
+            (needsInitialImport || hasNewCompletedWeek || scoresChanged)
           ) {
-            importFantraxThroughWeek(latestPeriod, { silent: true });
+            const previouslySelected = state.weeks[state.currentWeek];
+            importFantraxThroughWeek(latestPeriod, { silent: true, liveSignature });
+            if (scoresChanged && !needsInitialImport && !hasNewCompletedWeek) {
+              const previousIndex = state.weeks.indexOf(previouslySelected);
+              if (previousIndex >= 0) {
+                state.currentWeek = previousIndex;
+                saveState();
+                renderAll();
+              }
+            }
           }
         }
 
         const leagueName = data.league?.name || "NiceHL";
         const season = data.league?.season || seasonConfig?.label || "";
         setFantraxStatus(
-          showSuccess
-            ? `${leagueName} ${season} loaded.`
-            : `${season} ready.`,
-          "success"
+          officialThrough !== null
+            ? `Automatic matchup results through Week ${officialThrough} · player details from last rich export.`
+            : liveUnavailable
+              ? `${season} · automatic results unavailable; showing published export.`
+              : showSuccess ? `${leagueName} ${season} loaded.` : `${season} ready.`,
+          liveUnavailable ? "error" : "success"
         );
         renderAnalysisCards();
       } catch (error) {
@@ -5613,7 +5733,7 @@
           select.disabled = true;
         }
         setFantraxStatus(
-          `Could not load ${seasonConfig?.file || "the season JSON file"}.`,
+          `Could not load ${seasonConfig?.file || "the season JSON file"}: ${error.message || "Unknown error"}`,
           "error"
         );
         const errorMarkup = '<div class="analysis-empty">Fantrax season data could not be loaded.</div>';
@@ -5982,7 +6102,8 @@
           importedAt: new Date().toISOString(),
           formula:
             "weekly score rank points plus opponent score-rank result points",
-          awardsMode: "automatic"
+          awardsMode: "automatic",
+          liveScoreSignature: options.liveSignature ?? null
         }
       });
 
