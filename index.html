@@ -1328,11 +1328,26 @@
     .pr-scenario-table td.positive{color:#b8f5d0}.pr-scenario-table td.negative{color:#ffb8bd}
     .pr-scenario-table-wrap+p{margin-top:10px}
     @media(max-width:860px){.pr-scenario-games{grid-template-columns:1fr}.pr-team-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.pr-game-feature{grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr)}.pr-feature-team>strong{font-size:13px}.pr-scenario-table{min-width:420px}.pr-extra-card .analysis-card-header h2{font-size:19px}}
+    /* Keep the season and ranking-week selectors shared across both tabs. */
+    .pr-dashboard-tabs{display:flex;gap:8px;margin:0 0 12px}
+    .pr-dashboard-tabs [role="tab"]{background:var(--black-soft);color:var(--silver-light);border-color:var(--line);padding:11px 18px}
+    .pr-dashboard-tabs [aria-selected="true"]{background:var(--burgundy);color:var(--white);border-color:var(--silver)}
+    .pr-dashboard-tabs [role="tab"]:focus-visible{outline:2px solid var(--white);outline-offset:3px}
+    #captureArea[hidden],#prSimulatorPanel[hidden]{display:none!important}
+    .pr-simulator-panel .board{min-height:0}
+    .pr-show-simulator .editor .data-wrap,.pr-show-simulator #awardsEditor{display:none}
+    .pr-show-simulator .editor-header .controls>:not(#seasonSelect):not(#weekSelect):not(label[for="seasonSelect"]):not(label[for="weekSelect"]){display:none}
+    .pr-show-simulator .editor-header .controls{justify-content:flex-start}
+    @media(max-width:480px){.pr-dashboard-tabs [role="tab"]{flex:1;padding:10px 8px;font-size:13px}.pr-simulator-panel .board{padding:10px}}
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body>
-  <main class="app">
+  <main class="app" id="prApp">
+    <nav class="pr-dashboard-tabs no-print" role="tablist" aria-label="Power rankings sections">
+      <button type="button" id="prRankingsTab" role="tab" aria-selected="true" aria-controls="captureArea">Power Rankings</button>
+      <button type="button" id="prSimulatorTab" role="tab" aria-selected="false" aria-controls="prSimulatorPanel" tabindex="-1">What-If Simulator</button>
+    </nav>
     <section class="editor">
       <div class="editor-header">
         <div class="controls no-print">
@@ -1372,7 +1387,7 @@
       <div class="awards-editor no-print" id="awardsEditor"></div>
     </section>
 
-    <section class="board-shell" id="captureArea">
+    <section class="board-shell" id="captureArea" role="tabpanel" aria-labelledby="prRankingsTab">
       <div class="board">
         <section id="mainRankingsGraphic" aria-label="Power rankings graphic">
         <div class="board-top">
@@ -1497,10 +1512,6 @@
             </div><div id="prTeams-prob" class="pr-team-choices no-print"></div>
             <div id="prChart-prob" class="pr-chart"></div><div id="prLegend-prob" class="pr-legend"></div>
           </section>
-          <section class="analysis-card analysis-card-wide pr-extra-card" id="prScenarioCard">
-            <div class="analysis-card-header"><h2>What-If Simulator</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('prScenarioCard', this)">Copy</button></div>
-            <div class="pr-scenario-controls no-print"><label>Choose a week <select id="prScenarioWeek"></select></label><button type="button" id="prScenarioRun">Run scenario</button><button type="button" id="prScenarioReset" class="secondary">Reset outcomes</button><p id="prScenarioStatus" role="status" class="pr-extra-note"></p><div id="prScenarioGames" class="pr-scenario-games"></div></div><p id="prScenarioCaption" class="pr-extra-note"></p><div id="prScenarioResults"></div>
-          </section>
         </div>
 
         <div class="footer-line">
@@ -1508,8 +1519,44 @@
         </div>
       </div>
     </section>
+    <section class="board-shell pr-simulator-panel" id="prSimulatorPanel" role="tabpanel" aria-labelledby="prSimulatorTab" hidden>
+      <div class="board">
+          <section class="analysis-card analysis-card-wide pr-extra-card" id="prScenarioCard">
+            <div class="analysis-card-header"><h2>What-If Simulator</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('prScenarioCard', this)">Copy</button></div>
+            <div class="pr-scenario-controls no-print"><label>Choose a week <select id="prScenarioWeek"></select></label><button type="button" id="prScenarioRun">Run scenario</button><button type="button" id="prScenarioReset" class="secondary">Reset outcomes</button><p id="prScenarioStatus" role="status" class="pr-extra-note"></p><div id="prScenarioGames" class="pr-scenario-games"></div></div><p id="prScenarioCaption" class="pr-extra-note"></p><div id="prScenarioResults"></div>
+          </section>
+      </div>
+    </section>
   </main>
 
+  <script>
+    (() => {
+      const app = document.getElementById("prApp");
+      const tabs = [document.getElementById("prRankingsTab"), document.getElementById("prSimulatorTab")];
+      const panels = [document.getElementById("captureArea"), document.getElementById("prSimulatorPanel")];
+      function activate(index, focus = false) {
+        tabs.forEach((tab, i) => {
+          tab.setAttribute("aria-selected", String(i === index));
+          tab.tabIndex = i === index ? 0 : -1;
+          panels[i].hidden = i !== index;
+        });
+        app.classList.toggle("pr-show-simulator", index === 1);
+        if (focus) tabs[index].focus();
+      }
+      tabs.forEach((tab, i) => {
+        tab.addEventListener("click", () => activate(i));
+        tab.addEventListener("keydown", event => {
+          let target;
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") target = 1 - i;
+          else if (event.key === "Home") target = 0;
+          else if (event.key === "End") target = 1;
+          else return;
+          event.preventDefault();
+          activate(target, true);
+        });
+      });
+    })();
+  </script>
   <script src="assets/rankings-extras.js?v=2"></script>
   <script>
     const LEGACY_STORAGE_KEY = "niceHLEloPowerRankings_v7_fantrax_import";
