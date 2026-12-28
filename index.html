@@ -1473,6 +1473,14 @@
             <div class="analysis-card-header"><h2>Game of the Week</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('gameWeekCard', this)">Copy</button></div>
             <p id="gameWeekCaption" class="pr-extra-note"></p><div id="gameWeekBody"></div>
           </section>
+          <section class="analysis-card pr-extra-card" id="playoffBattleCard">
+            <div class="analysis-card-header"><h2>Playoff Battle of the Week</h2><button type="button" class="card-copy-button no-print" onclick="copyDashboardCard('playoffBattleCard', this)">Copy</button></div>
+            <p id="playoffBattleCaption" class="pr-extra-note"></p><div id="playoffBattleBody"></div>
+          </section>
+          <section class="analysis-card pr-extra-card" id="tankMatchCard">
+            <div class="analysis-card-header"><h2>Tank-a-thon Matchup of the Week</h2><button type="button" class="card-copy-button no-print" onclick="copyDashboardCard('tankMatchCard', this)">Copy</button></div>
+            <p id="tankMatchCaption" class="pr-extra-note"></p><div id="tankMatchBody"></div>
+          </section>
           <section class="analysis-card analysis-card-wide pr-extra-card" id="prEloCard">
             <div class="analysis-card-header"><h2>Power Rankings History</h2><button type="button"  class="card-copy-button no-print" onclick="copyDashboardCard('prEloCard', this)">Copy</button></div>
             <p class="pr-extra-note" id="prEloStatus"></p>
@@ -1502,7 +1510,7 @@
     </section>
   </main>
 
-  <script src="assets/rankings-extras.js?v=1"></script>
+  <script src="assets/rankings-extras.js?v=2"></script>
   <script>
     const LEGACY_STORAGE_KEY = "niceHLEloPowerRankings_v7_fantrax_import";
     const SEASON_STORAGE_PREFIX = "niceHLEloPowerRankings_v9_season_";

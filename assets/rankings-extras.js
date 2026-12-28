@@ -53,14 +53,116 @@ const NiceHLExtras = (function extras(){
     $('lastFiveCaption').textContent=played?`Through Week ${period} · ${played===5?'Last 5 completed games':'First '+played+' completed games'} · Starting ELO 1000`:`Week ${period} · No completed games`;
     $('lastFiveRows').innerHTML=played?renderAnalysisRows(data.map((t,i)=>({...t,rank:i+1})),t=>`<div class="analysis-row ${t.rank===1?'playoff-position':''}"><div class="analysis-position">${t.rank}</div><div class="analysis-team"><strong title="${escapeAttribute(t.name)}">${escapeHtml(t.name)}</strong><small>${recordText(t)} · ${t.games} GP</small></div><div class="analysis-value"><span>5-GAME ELO</span><strong>${formatRating(t.elo)}</strong></div></div>`):empty('Complete a game to calculate recent form.');
   }
+  // Compare both outcomes of each upcoming matchup on identical simulated schedules.
+  // This avoids treating sampling noise as meaningful movement in locked standings.
+  function matchupImportance({names,ratings,completed,remaining,spots=8,simulations=20000,seed=1}){
+    const n=names.length,idx=new Map(names.map((name,i)=>[name,i])),slots=Math.min(spots,n),tankSlots=n-slots;
+    const wins=Array(n).fill(0),ties=Array(n).fill(0),points=Array(n).fill(0);
+    const grid=()=>Array.from({length:n},()=>Array(n).fill(0));
+    const hWins=grid(),hTies=grid(),hGames=grid(),hPoints=grid();
+    const games=[];
+    for(const w of completed)for(const m of w.matchups){
+      const a=idx.get(m.away?.name),b=idx.get(m.home?.name),as=Number(m.away?.score),bs=Number(m.home?.score);
+      if(a===undefined||b===undefined||!Number.isFinite(as)||!Number.isFinite(bs))continue;
+      points[a]+=as;points[b]+=bs;hPoints[a][b]+=as;hPoints[b][a]+=bs;hGames[a][b]++;hGames[b][a]++;
+      if(as>bs){wins[a]++;hWins[a][b]++}else if(bs>as){wins[b]++;hWins[b][a]++}else{ties[a]++;ties[b]++;hTies[a][b]++;hTies[b][a]++}
+    }
+    for(const w of remaining)for(const m of w.matchups){
+      const a=idx.get(m.away?.name),b=idx.get(m.home?.name);
+      if(a===undefined||b===undefined)continue;
+      games.push({a,b,period:Number(w.scoringPeriod),p:eloWinProbability(ratings[a],ratings[b])});
+      hGames[a][b]++;hGames[b][a]++;
+    }
+    const IDs=names.map((_,i)=>i),nameOrder=(a,b)=>names[a].localeCompare(names[b]);
+    const bottom=(w)=>IDs.slice().sort((a,b)=>w[a]-w[b]||points[a]-points[b]||nameOrder(a,b)).slice(0,tankSlots);
+    // Match the EXISTING Tankathon: bottom eight by wins/points; mini-table
+    // win percentage descending, then wins, points, name. Future scores
+    // are unknown, so retain completed points for both tiebreaks.
+    const bottomNow=new Set(bottom(wins)),first=remaining[0]?.scoringPeriod;
+    const tracked=games.filter(g=>g.period===Number(first)).map(g=>({g,tankEligible:bottomNow.has(g.a)&&bottomNow.has(g.b),awayPlay:[0,0],homePlay:[0,0],awaySeed:[0,0,0],homeSeed:[0,0,0],awayTank:[0,0],homeTank:[0,0],tankCount:0,qualification:0,seeding:0,tank:0}));
+    if(!tracked.length)return [];
+    const rank=(w,i)=>1+IDs.reduce((count,j)=>count+(j!==i&&(w[j]+.5*ties[j]>w[i]+.5*ties[i]||(w[j]+.5*ties[j]===w[i]+.5*ties[i]&&(ratings[j]>ratings[i]||(ratings[j]===ratings[i]&&nameOrder(j,i)<0))))?1:0),0);
+    function tankRanks(w,hw){
+      const pool=bottom(w);
+      const rows=pool.map(i=>{
+        let win=0,tie=0,gp=0,pts=0;
+        for(const j of pool){win+=hw[i][j];tie+=hTies[i][j];gp+=hGames[i][j];pts+=hPoints[i][j]}
+        return {i,win,rate:gp?(win+.5*tie)/gp:0,pts};
+      }).sort((a,b)=>b.rate-a.rate||b.win-a.win||b.pts-a.pts||nameOrder(a.i,b.i));
+      const ranks=Array(n).fill(0);rows.forEach((r,k)=>ranks[r.i]=k+1);return ranks;
+    }
+    const random=createSeededRandom(seed);
+    for(let sim=0;sim<simulations;sim++){
+      const w=wins.slice(),hw=hWins.map(row=>row.slice());
+      for(const g of games){g.away=random()<g.p;const i=g.away?g.a:g.b,j=g.away?g.b:g.a;w[i]++;hw[i][j]++}
+      const baseTank=tracked.some(t=>t.tankEligible)?tankRanks(w,hw):null;
+      for(const t of tracked){
+        const {g}=t,{a,b}=g,original=g.away;
+        const ra=rank(w,a),rb=rank(w,b);
+        const from=original?a:b,to=original?b:a;
+        w[from]--;w[to]++;hw[from][to]--;hw[to][from]++;
+        const aa=rank(w,a),ab=rank(w,b);
+        const ar=original?[ra,aa]:[aa,ra],br=original?[rb,ab]:[ab,rb]; // away win, home win
+        for(let k=0;k<2;k++){t.awayPlay[k]+=Number(ar[k]<=slots);t.homePlay[k]+=Number(br[k]<=slots)}
+        t.qualification+=Math.abs(Number(ar[0]<=slots)-Number(ar[1]<=slots))+Math.abs(Number(br[0]<=slots)-Number(br[1]<=slots));
+        for(const [r,acc] of [[ar,t.awaySeed],[br,t.homeSeed]])if(r[0]<=slots&&r[1]<=slots){acc[0]+=r[0];acc[1]+=r[1];acc[2]++;t.seeding+=Math.abs(r[0]-r[1])}
+        // Only count Tankathon movement when both teams miss playoffs and
+        // belong to the mini-table in BOTH outcomes of this same simulation.
+        if(t.tankEligible&&Math.min(...ar,...br)>slots&&baseTank[a]&&baseTank[b]){
+          const alt=tankRanks(w,hw);
+          if(alt[a]&&alt[b]){
+            const at=original?[baseTank[a],alt[a]]:[alt[a],baseTank[a]],bt=original?[baseTank[b],alt[b]]:[alt[b],baseTank[b]];
+            t.awayTank[0]+=at[0];t.awayTank[1]+=at[1];t.homeTank[0]+=bt[0];t.homeTank[1]+=bt[1];t.tankCount++;
+            t.tank+=Math.abs(at[0]-at[1])+Math.abs(bt[0]-bt[1]);
+          }
+        }
+        w[from]++;w[to]--;hw[from][to]++;hw[to][from]--;
+      }
+    }
+    return tracked.map(t=>{
+      const {g}=t,mean=(a,b)=>b?a/b:null;
+      const qualification=t.qualification/simulations,seeding=t.seeding/simulations,tank=t.tank/simulations;
+      const normalized={qualification:qualification/2,seeding:seeding/(2*Math.max(1,slots-1)),tank:tank/(2*Math.max(1,tankSlots-1))};
+      return {awayName:names[g.a],homeName:names[g.b],awayProbability:g.p,qualification,seeding,tank,
+        overall:normalized.qualification+normalized.seeding+normalized.tank,normalized,
+        awayIfWin:t.awayPlay[0]/simulations,awayIfLoss:t.awayPlay[1]/simulations,homeIfWin:t.homePlay[1]/simulations,homeIfLoss:t.homePlay[0]/simulations,
+        awaySeedWin:mean(t.awaySeed[0],t.awaySeed[2]),awaySeedLoss:mean(t.awaySeed[1],t.awaySeed[2]),homeSeedWin:mean(t.homeSeed[1],t.homeSeed[2]),homeSeedLoss:mean(t.homeSeed[0],t.homeSeed[2]),
+        awayTankWin:mean(t.awayTank[0],t.tankCount),awayTankLoss:mean(t.awayTank[1],t.tankCount),homeTankWin:mean(t.homeTank[1],t.tankCount),homeTankLoss:mean(t.homeTank[0],t.tankCount),tankShare:t.tankCount/simulations};
+    });
+  }
+  let importanceKey="",importanceCache=[];
   function renderGame(analysis){
-    const list=(analysis.gameLeverage||[]).filter(g=>Number.isFinite(g.impact));
-    const best=list.slice().sort((a,b)=>b.impact-a.impact||Math.abs(a.awayProbability-.5)-Math.abs(b.awayProbability-.5)||a.awayName.localeCompare(b.awayName))[0];
-    $('gameWeekCaption').textContent=analysis.nextWeekPeriod===null?'Regular season complete':`Week ${analysis.nextWeekPeriod} · ${String(analysis.nextWeekDateRange||'').replace(/[()]/g,'')}`;
-    if(!best){$('gameWeekBody').innerHTML=empty('No upcoming regular-season matchup.');return}
-    const matchup=analysis.nextWeekMatchups.find(m=>m.awayName===best.awayName&&m.homeName===best.homeName);
-    const side=(name,record,elo,win,lose,p)=>`<div class="pr-feature-team"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(record||'0-0')} · ELO ${formatRating(elo)}</span><b>${formatPercent(p)}</b><small>Win probability</small><div class="pr-leverage"><span>Playoff odds if win <strong>${formatPercent(win)}</strong></span><span>Playoff odds if loss <strong>${formatPercent(lose)}</strong></span></div></div>`;
-    $('gameWeekBody').innerHTML=`<div class="pr-game-feature">${side(best.awayName,matchup?.awayRecord,matchup?.awayElo,best.awayIfWin,best.awayIfLoss,best.awayProbability)}<div class="pr-game-vs">VS</div>${side(best.homeName,matchup?.homeRecord,matchup?.homeElo,best.homeIfWin,best.homeIfLoss,1-best.awayProbability)}</div><div class="pr-extra-note">Combined playoff-odds swing: <strong>${(best.impact*100).toFixed(1)} percentage points</strong>. Selected from the next week's matchups using the existing playoff model (20,000 simulations).</div>`;
+    const caption=analysis.nextWeekPeriod===null?'Regular season complete':`Week ${analysis.nextWeekPeriod} · ${String(analysis.nextWeekDateRange||'').replace(/[()]/g,'')}`;
+    const targets=[['gameWeek','overall','Game of the Week'],['playoffBattle','qualification','Playoff Battle of the Week'],['tankMatch','tank','Tank-a-thon Matchup of the Week']];
+    if(importanceKey!==contextKey){
+      const {ratings,remaining}=snapshot(analysis.currentPeriod),names=teamList();
+      importanceCache=matchupImportance({names,ratings:names.map(name=>ratings.get(name)),completed:completedThrough(analysis.currentPeriod),remaining,spots:PLAYOFF_SPOTS,simulations:PLAYOFF_SIMULATIONS,seed:hashString(contextKey)});
+      importanceKey=contextKey;
+    }
+    const fmt=v=>v===null?'—':'#'+v.toFixed(1);
+    const metric=(label,w,l,formatter)=>`<span>${label} if win <strong>${formatter(w)}</strong></span><span>${label} if loss <strong>${formatter(l)}</strong></span>`;
+    const spots=v=>v.toFixed(2);
+    for(const [id,field] of targets){
+      if(!$(id+'Caption')||!$(id+'Body'))continue;
+      $(id+'Caption').textContent=caption;
+      const g=importanceCache.filter(g=>g[field]>0.000001).sort((a,b)=>b[field]-a[field]||Math.abs(a.awayProbability-.5)-Math.abs(b.awayProbability-.5)||a.awayName.localeCompare(b.awayName))[0];
+      if(!g){$(id+'Body').innerHTML=empty(analysis.nextWeekPeriod===null?'No upcoming regular-season matchup.':field==='tank'?'No matchup between current bottom-eight teams changes projected Tank-a-thon positions.':field==='qualification'?'No upcoming matchup changes playoff qualification in the model.':'No upcoming matchup changes playoff qualification, seeding or Tank-a-thon positions.');continue}
+      const m=analysis.nextWeekMatchups.find(m=>m.awayName===g.awayName&&m.homeName===g.homeName);
+      const reason=field==='overall'?Object.keys(g.normalized).sort((a,b)=>g.normalized[b]-g.normalized[a])[0]:field;
+      const name={qualification:'Playoff race',seeding:'Playoff seeding',tank:'Tank-a-thon'}[reason];
+      const side=(away)=>{
+        const name=away?g.awayName:g.homeName,pre=away?'away':'home';
+        let details='';
+        if(field==='qualification'||(field==='overall'&&g.qualification>0))details+=metric('Playoff odds',g[pre+'IfWin'],g[pre+'IfLoss'],formatPercent);
+        if(field==='overall'&&g.seeding>0)details+=metric('Projected seed',g[pre+'SeedWin'],g[pre+'SeedLoss'],fmt);
+        if(field==='tank'||(field==='overall'&&g.tank>0))details+=metric('Tank-a-thon rank',g[pre+'TankWin'],g[pre+'TankLoss'],fmt);
+        return `<div class="pr-feature-team"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(m?.[pre+'Record']||'0-0')} · ELO ${formatRating(m?.[pre+'Elo']||1000)}</span><b>${formatPercent(away?g.awayProbability:1-g.awayProbability)}</b><small>Win probability</small><div class="pr-leverage">${details}</div></div>`;
+      };
+      const summary=field==='qualification'?`Combined playoff-odds swing: <strong>${(g.qualification*100).toFixed(1)} pp</strong>.`:field==='tank'?`Expected combined Tank-a-thon movement: <strong>${spots(g.tank)} places</strong>.`:`<strong>${name}</strong> is the biggest factor. Playoff odds: ${(g.qualification*100).toFixed(1)} pp · seeding: ${spots(g.seeding)} places · Tank-a-thon: ${spots(g.tank)} places.`;
+      const caveat=field==='tank'||(field==='overall'&&g.tank>0)?' Tank-a-thon ranks use projected bottom-eight mini-table results; future points are unknown, so completed points break ties. Ranks shown where both teams miss playoffs and remain in the pool in both outcomes.':'';
+      const seedNote=field==='overall'&&g.seeding>0?' Seed averages include simulations where the team qualifies in both outcomes.':'';
+      $(id+'Body').innerHTML=`<div class="pr-game-feature">${side(true)}<div class="pr-game-vs">VS</div>${side(false)}</div><div class="pr-extra-note">${summary} Paired 20,000 simulations; projected movement is averaged across all simulations.${seedNote}${caveat}</div>`;
+    }
   }
   function colorFor(name){const i=teamList().indexOf(name);return colors[(i<0?0:i)%colors.length]}
   function chartSeries(kind,period){
@@ -186,9 +288,9 @@ const NiceHLExtras = (function extras(){
   function render(analysis){
     if(!$('lastFiveRows'))return;
     if(!analysis||!fantraxSeasonData){
-      historyRun++;analysisNow=null;contextKey="";seasonKey="";probCache.clear();
-      ['lastFiveRows','gameWeekBody','prChart-elo','prChart-prob','prScenarioGames','prScenarioResults'].forEach(id=>$(id).innerHTML=empty('Loading Fantrax season data…'));
-      ['lastFiveCaption','gameWeekCaption','prProbStatus','prEloStatus','prScenarioCaption','prScenarioStatus','prLegend-elo','prLegend-prob','prTeams-elo','prTeams-prob'].forEach(id=>$(id).innerHTML='');
+      historyRun++;analysisNow=null;importanceKey="";importanceCache=[];contextKey="";seasonKey="";probCache.clear();
+      ['lastFiveRows','gameWeekBody','playoffBattleBody','tankMatchBody','prChart-elo','prChart-prob','prScenarioGames','prScenarioResults'].forEach(id=>{if($(id))$(id).innerHTML=empty('Loading Fantrax season data…')});
+      ['lastFiveCaption','gameWeekCaption','playoffBattleCaption','tankMatchCaption','prProbStatus','prEloStatus','prScenarioCaption','prScenarioStatus','prLegend-elo','prLegend-prob','prTeams-elo','prTeams-prob'].forEach(id=>{if($(id))$(id).innerHTML=''});
       return;
     }
     const period=analysis.currentPeriod, names=teamList(), scheduleKey=JSON.stringify(getSortedSeasonWeeks().map(w=>[w.scoringPeriod,w.matchups.map(m=>[m.away?.name,m.home?.name,fantraxWeekHasCompleteScores(w)?m.away?.score:null,fantraxWeekHasCompleteScores(w)?m.home?.score:null])]));
@@ -216,5 +318,5 @@ const NiceHLExtras = (function extras(){
     computeHistory(period,analysis.playoffProbabilities);
     setupScenario(analysis,changed);
   }
-  return {render,lastFive,snapshot,scenario,chartSvg};
+  return {render,lastFive,snapshot,scenario,chartSvg,matchupImportance};
 })();
